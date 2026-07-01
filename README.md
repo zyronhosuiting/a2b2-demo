@@ -4,6 +4,23 @@ Upload a fund factsheet PDF → the server extracts the key metrics, **validates
 polished, responsive, accessible summary. Built for the A2B2 assessment (Option A —
 Document-to-Insight).
 
+## The problem & user story
+
+Financial advisors receive fund factsheets (PDFs) from many fund houses, each with a different
+layout. Manually pulling out the expense ratio, holdings, sector weights, and performance to compare
+funds is slow and error-prone.
+
+> **As** a financial advisor (persona: *Sarah*, who reviews 10–20 factsheets a week),
+> **I want to** drop a factsheet PDF and get its key metrics extracted into a clear, validated
+> summary, **so that** I can shortlist promising funds at a glance — without retyping numbers, and
+> without the tool ever acting on my behalf.
+
+**The task** (assessment Option A): ingest a financial document → extract it to a validated schema →
+render a polished, responsive, accessible summary, with reliability guards, an explicit "never
+auto-act" boundary, and a visible "verify before you act" cue.
+
+## Guarantees
+
 The product is built around three guarantees, each enforced structurally rather than by copy:
 
 1. **Never auto-act** — enforced at *both* ends. Dropping a file only stages it; the ~15s,
@@ -30,14 +47,16 @@ enforced at the architecture layer*.
 | Upload (idle) | [`idle-desktop`](doc/screenshots/idle-desktop.png) | [`idle-mobile`](doc/screenshots/idle-mobile.png) |
 | Confirm before analyze (preview) | [`preview-desktop`](doc/screenshots/preview-desktop.png) | — |
 | Result — HIGH confidence | [`result-high-desktop`](doc/screenshots/result-high-desktop.png) | [`result-high-mobile`](doc/screenshots/result-high-mobile.png) |
-| Result — warnings / MEDIUM | [`result-warnings-desktop`](doc/screenshots/result-warnings-desktop.png) | [`result-warnings-mobile`](doc/screenshots/result-warnings-mobile.png) |
+| Result — degraded / MEDIUM (real QQQ, incomplete doc) | [`result-degraded-qqq-desktop`](doc/screenshots/result-degraded-qqq-desktop.png) | [`result-degraded-qqq-mobile`](doc/screenshots/result-degraded-qqq-mobile.png) |
 
 ![Result — HIGH confidence](doc/screenshots/result-high-desktop.png)
 
 The result view is a fintech-style dashboard: fund header (name, ticker, Morningstar rating,
 inception), key-metric cards, a total-return row, a sector allocation bar chart, a collapsible
-top-holdings table (top 5, expandable to 10), a confidence badge, flagged-field chips, and a
-data-checks panel.
+top-holdings table (top 5, expandable to 10), and a confidence badge with capped flagged-field chips.
+When a document is incomplete (e.g. the older QQQ factsheet), empty sections are hidden, missing fee
+& yield merge into one note, and shortfalls are attributed to the source document — see the
+degraded / MEDIUM screenshots above.
 
 ---
 
@@ -57,6 +76,13 @@ npm run lint        # eslint
 npm run typecheck   # tsc --noEmit
 npm test            # jest — unit tests for the validation logic
 ```
+
+### Continuous integration
+
+`.github/workflows/ci.yml` runs **lint → typecheck → test** on every push and pull request to
+`main`. Production deploys are handled by Vercel's Git integration (a preview URL per PR, production
+on merge to `main`); `ANTHROPIC_API_KEY` lives in the Vercel project's environment, never in the repo
+or CI.
 
 ---
 
@@ -151,36 +177,46 @@ This project was built with **Claude (Claude Code)** pair-programming with the a
 Claude drafted the code, the design document, and this README; the author directed every
 architectural decision and reviewed each milestone before the next began. Specifically, the author
 chose the persona and product framing, selected the model / PDF library / structured-output
-approach, and hand-verified behaviour by driving the running app — catching and correcting real
-issues along the way (serif numerals on metrics, cramped mobile performance columns, a broken
-screenshot capture, the collapsible-holdings pattern). The author also hand-verified the
-security-relevant claims: that the API key never reaches the client bundle, that the timeout/retry is
-actually wired to the SDK (the first draft's `AbortController` was non-functional), and that
-`pdf-parse` was replaced with `unpdf` for serverless safety.
+approach, and hand-verified behaviour by driving the running app on **real factsheets** (SPY, QQQ,
+IYF) — catching and correcting real issues along the way (serif numerals on metrics, cramped mobile
+performance columns, the collapsible-holdings pattern, human-readable flagged-field labels, and the
+incomplete-document handling proven on the older QQQ sheet). The author also hand-verified the
+security- and reliability-relevant claims: that the API key never reaches the client bundle, that
+timeout/retry is actually wired (SDK-side, plus a client abort/retry — the first draft's
+`AbortController` was non-functional), that logging records metadata only, and that `pdf-parse` was
+replaced with `unpdf` for serverless safety.
 
 ---
 
-## Stack & layout
+## What's in this repo
 
-Next.js 14 (App Router) · TypeScript (strict) · Tailwind CSS · Zod · unpdf · Anthropic SDK · Jest.
+Docs & assets (part of the submission, not source):
+
+- [`README.md`](README.md) — this file.
+- [`TECHNICAL_DESIGN.md`](TECHNICAL_DESIGN.md) — full engineering design and every deviation from the PRD, with reasons.
+- [`doc/PRD.md`](doc/PRD.md) — the product requirements this build implements.
+- [`doc/screenshots/`](doc/screenshots) — key-state captures (idle, preview, HIGH, degraded/MEDIUM) at desktop **and** 390 px mobile.
+- `doc/*.pdf` — sample factsheets used to test real extraction (SPY, QQQ, IYF).
+
+Source — **Next.js 14 (App Router) · TypeScript (strict) · Tailwind CSS · Zod · unpdf · Anthropic SDK · Jest**:
 
 ```
 app/
   layout.tsx                 root layout + header (logo, brand tokens)
-  page.tsx                   [1] IDLE → PREVIEW → LOADING → RESULT / ERROR state
+  page.tsx                   [1] IDLE → PREVIEW → LOADING → RESULT / ERROR + client timeout/retry
   api/extract/route.ts       [2] validate → unpdf → Claude → Zod → checks, per-step logging
 components/
   UploadZone.tsx             [3] accessible upload + confirm-before-analyze
-  FactsheetSummary.tsx       [4] the dashboard result view
+  FactsheetSummary.tsx       [4] the dashboard result view (handles incomplete documents)
   VerifyBanner.tsx           [5] verify-before-act + gated action
 lib/
   schema.ts                  [6] Zod schema, types, validateFactsheet
   claude.ts                  [7] Anthropic client + structured extraction (server-only)
   log.ts                     [8] structured request logger (metadata only)
-__tests__/
-  schema.test.ts             test harness — validation unit tests
+__tests__/schema.test.ts     test harness — validation unit tests
+.github/workflows/ci.yml     CI: lint → typecheck → test
 ```
 
 The eight numbered files are the reviewable source. The brief lists the test harness separately, so
 `schema.test.ts` is that harness rather than one of the eight. Framework/config files (`layout.tsx`,
-`globals.css`, `*.config.*`, `.eslintrc.json`, `.env.example`) are boilerplate.
+`globals.css`, `*.config.*`, `.eslintrc.json`, `.env.example`, the CI workflow) are boilerplate.
