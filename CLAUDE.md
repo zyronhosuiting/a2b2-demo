@@ -11,10 +11,11 @@ accessible React summary. Hard constraints: **≤ 8 source files, ≤ 6-hour bui
 
 ## Non-negotiable invariants (do not regress these)
 
-1. **Never auto-act.** No AI-extracted value mutates anything on its own. The single action button
-   ("Add to Watchlist") stays `disabled` until the user ticks the verify checkbox, and even then it
-   only flips local UI state — no network call, ever. The gate is structural (bound to the checkbox),
-   not cosmetic.
+1. **Never auto-act — at both ends.** (a) Dropping a file only *stages* it (PREVIEW state in
+   `UploadZone`); the ~15s, credit-costing extraction runs only on an explicit "Analyze this
+   document" click — never on an accidental drag. (b) The single downstream action ("Add to
+   Watchlist") stays `disabled` until the user ticks the verify checkbox, and even then only flips
+   local UI state — no network call, ever. Both gates are structural, not cosmetic.
 2. **Verify before you act.** A persistent banner states the data is AI-extracted and must be
    reviewed; it is wired to the action gate.
 3. **Validate before display.** Claude output is constrained by JSON Schema (structured outputs)
@@ -65,8 +66,12 @@ npm test           # jest (validation unit tests)
 
 `app/page.tsx`, `app/api/extract/route.ts`, `components/UploadZone.tsx`,
 `components/FactsheetSummary.tsx`, `components/VerifyBanner.tsx`, `lib/schema.ts`, `lib/claude.ts`,
-`__tests__/schema.test.ts`. Framework/config files (`layout.tsx`, `globals.css`, `*.config.ts`,
+`lib/log.ts`. The brief lists the test harness separately, so `__tests__/schema.test.ts` is that
+harness, not one of the eight. Framework/config files (`layout.tsx`, `globals.css`, `*.config.ts`,
 `.eslintrc.json`, `.env.example`) are boilerplate and do not count.
+
+**Logging:** all backend steps log via `lib/log.ts` (structured JSON, metadata only — never PDF
+content, extracted values, or secrets). Keep it that way.
 
 ## Model API reminders (Anthropic)
 

@@ -6,9 +6,10 @@ Document-to-Insight).
 
 The product is built around three guarantees, each enforced structurally rather than by copy:
 
-1. **Never auto-act** — no AI-extracted value changes anything on its own. The one action button
-   ("Add to watchlist") is disabled until the user confirms review, and even then only flips local
-   UI state — there is no network call.
+1. **Never auto-act** — enforced at *both* ends. Dropping a file only stages it; the ~15s,
+   credit-costing extraction runs only on an explicit "Analyze this document" click. And the one
+   downstream action ("Add to watchlist") is disabled until the user confirms review, and even then
+   only flips local UI state — there is no network call.
 2. **Verify before you act** — a persistent banner states the data is AI-extracted and must be
    reviewed; it is wired to the action gate.
 3. **Validate before display** — Claude's output is constrained by a JSON Schema *and* re-validated
@@ -27,6 +28,7 @@ enforced at the architecture layer*.
 | State | Desktop | Mobile |
 |---|---|---|
 | Upload (idle) | [`idle-desktop`](doc/screenshots/idle-desktop.png) | [`idle-mobile`](doc/screenshots/idle-mobile.png) |
+| Confirm before analyze (preview) | [`preview-desktop`](doc/screenshots/preview-desktop.png) | — |
 | Result — HIGH confidence | [`result-high-desktop`](doc/screenshots/result-high-desktop.png) | [`result-high-mobile`](doc/screenshots/result-high-mobile.png) |
 | Result — warnings / MEDIUM | [`result-warnings-desktop`](doc/screenshots/result-warnings-desktop.png) | [`result-warnings-mobile`](doc/screenshots/result-warnings-mobile.png) |
 
@@ -90,6 +92,11 @@ Full engineering rationale (and every deviation from the PM PRD, with reasons) i
   `undefined`, and `validateFactsheet` warns instead of throwing.
 - **Data checks** — sector weights that don't sum to ~100 %, or an out-of-range expense ratio,
   surface as visible warnings.
+- **Observability** — every request is traced end to end with a correlation id
+  (`request_received → file_received → pdf_parsed → claude_request → claude_response →
+  request_completed`, plus per-branch rejections/errors) via a structured JSON logger. It logs
+  **metadata only** — sizes, timing, model, token counts, status — never PDF content, extracted
+  values, or secrets, so the service stays stateless and leak-free.
 
 ### Accessibility
 
@@ -160,18 +167,20 @@ Next.js 14 (App Router) · TypeScript (strict) · Tailwind CSS · Zod · unpdf �
 ```
 app/
   layout.tsx                 root layout + header (logo, brand tokens)
-  page.tsx                   [1] IDLE ↔ RESULT state
-  api/extract/route.ts       [2] validate → unpdf → Claude → Zod → checks
+  page.tsx                   [1] IDLE → PREVIEW → LOADING → RESULT / ERROR state
+  api/extract/route.ts       [2] validate → unpdf → Claude → Zod → checks, per-step logging
 components/
-  UploadZone.tsx             [3] accessible drag/drop + click upload
+  UploadZone.tsx             [3] accessible upload + confirm-before-analyze
   FactsheetSummary.tsx       [4] the dashboard result view
   VerifyBanner.tsx           [5] verify-before-act + gated action
 lib/
   schema.ts                  [6] Zod schema, types, validateFactsheet
   claude.ts                  [7] Anthropic client + structured extraction (server-only)
+  log.ts                     [8] structured request logger (metadata only)
 __tests__/
-  schema.test.ts             [8] validation unit tests
+  schema.test.ts             test harness — validation unit tests
 ```
 
-The eight numbered files are the reviewable source (≤ 8, per the brief). Framework/config files
-(`layout.tsx`, `globals.css`, `*.config.*`, `.eslintrc.json`, `.env.example`) are boilerplate.
+The eight numbered files are the reviewable source. The brief lists the test harness separately, so
+`schema.test.ts` is that harness rather than one of the eight. Framework/config files (`layout.tsx`,
+`globals.css`, `*.config.*`, `.eslintrc.json`, `.env.example`) are boilerplate.

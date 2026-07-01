@@ -20,7 +20,9 @@ const pct = (v: number | null, dp = 2) => (v === null ? dash : `${v.toFixed(dp)}
 const int = (v: number | null) => (v === null ? dash : v.toLocaleString('en-US'))
 
 // Human labels for schema field names, so flagged fields read "SEC Yield"
-// rather than the raw `sec_yield`. Unknown keys fall back to the raw name.
+// rather than the raw `sec_yield`. The model may also flag nested fields with
+// dotted paths (e.g. "performance.ten_year"), so we humanise each segment and
+// fall back to a title-cased version for anything unmapped.
 const FIELD_LABELS: Record<string, string> = {
   fund_name: 'Fund Name',
   ticker: 'Ticker Symbol',
@@ -32,8 +34,20 @@ const FIELD_LABELS: Record<string, string> = {
   top_holdings: 'Top Holdings',
   sector_weights: 'Sector Weights',
   performance: 'Performance',
+  ytd: 'YTD',
+  one_year: '1Y',
+  three_year: '3Y',
+  five_year: '5Y',
+  ten_year: '10Y',
 }
-const fieldLabel = (field: string) => FIELD_LABELS[field] ?? field
+
+function fieldLabel(field: string): string {
+  if (FIELD_LABELS[field]) return FIELD_LABELS[field]
+  return field
+    .split('.')
+    .map((seg) => FIELD_LABELS[seg] ?? seg.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()))
+    .join(' ')
+}
 
 // ---- small building blocks -------------------------------------------------
 
@@ -189,12 +203,53 @@ function HoldingsTable({ holdings }: { holdings: FactsheetData['top_holdings'] }
   )
 }
 
+// Capped list of flagged fields — shows the first few with a "+N more" toggle so
+// a sparse document (e.g. an old factsheet) doesn't flood the header with chips.
+function FlaggedFields({ fields }: { fields: string[] }) {
+  const [showAll, setShowAll] = useState(false)
+  if (fields.length === 0) return null
+  const CAP = 3
+  const visible = showAll ? fields : fields.slice(0, CAP)
+  const extra = fields.length - CAP
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-2">
+      <span className="text-xs text-brand-muted">Flagged for review:</span>
+      {visible.map((f) => (
+        <span
+          key={f}
+          className="inline-flex items-center gap-1 rounded-full bg-brand-accent/10 px-2 py-0.5 text-xs text-brand-accent"
+        >
+          <span aria-hidden>⚠</span>
+          {fieldLabel(f)}
+        </span>
+      ))}
+      {extra > 0 && (
+        <button
+          type="button"
+          aria-expanded={showAll}
+          onClick={() => setShowAll((v) => !v)}
+          className="text-xs font-medium text-brand-muted underline-offset-2 hover:text-brand-text hover:underline"
+        >
+          {showAll ? 'Show fewer' : `+${extra} more`}
+        </button>
+      )}
+    </div>
+  )
+}
+
 // ---- main ------------------------------------------------------------------
 
 export function FactsheetSummary({ data, warnings }: { data: FactsheetData; warnings: ValidationWarning[] }) {
   // Coverage notes are attributed to the source document and shown as a quiet
   // footnote on the sector card. `verify` notes live in the VerifyBanner.
   const coverageNotes = warnings.filter((w) => w.category === 'coverage')
+
+  // Render only sections the document actually populated — empty cards are noise.
+  const hasPerformance = Object.values(data.performance).some((v) => v !== null)
+  const hasSectors = data.sector_weights.length > 0
+  const hasHoldings = data.top_holdings.length > 0
+  const secondaryCount = (hasSectors ? 1 : 0) + (hasHoldings ? 1 : 0)
+
   return (
     <div className="space-y-5">
       {/* Header card */}
@@ -221,53 +276,54 @@ export function FactsheetSummary({ data, warnings }: { data: FactsheetData; warn
           <ConfidenceBadge level={data.confidence.overall} />
         </div>
 
-        {data.confidence.flagged_fields.length > 0 && (
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <span className="text-xs text-brand-muted">Flagged for review:</span>
-            {data.confidence.flagged_fields.map((f) => (
-              <span
-                key={f}
-                className="inline-flex items-center gap-1 rounded-full bg-brand-accent/10 px-2 py-0.5 text-xs text-brand-accent"
-              >
-                <span aria-hidden>⚠</span>
-                {fieldLabel(f)}
-              </span>
-            ))}
+        <FlaggedFields fields={data.confidence.flagged_fields} />
+      </Card>
+
+      {/* Key metrics — render only what the document disclosed. When neither fee
+          nor yield is present, merge them into one explanatory card. */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {data.expense_ratio !== null && <MetricCard label="Expense Ratio" value={pct(data.expense_ratio)} />}
+        {data.sec_yield !== null && <MetricCard label="SEC Yield" value={pct(data.sec_yield, 1)} />}
+        {data.expense_ratio === null && data.sec_yield === null && (
+          <div className="col-span-2 flex items-center rounded-xl border border-brand-border bg-brand-surface/60 px-4 py-4">
+            <p className="text-sm text-brand-muted">Expense ratio &amp; yield not disclosed in this document.</p>
           </div>
         )}
-      </Card>
-
-      {/* Key metrics */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <MetricCard label="Expense Ratio" value={pct(data.expense_ratio)} />
-        <MetricCard label="SEC Yield" value={pct(data.sec_yield, 1)} />
-        <MetricCard label="Holdings" value={int(data.num_holdings)} />
+        {data.num_holdings !== null && <MetricCard label="Holdings" value={int(data.num_holdings)} />}
       </div>
 
-      {/* Performance */}
-      <Card className="px-4 py-5 sm:p-6">
-        <SectionTitle>Total return</SectionTitle>
-        <PerformanceRow perf={data.performance} />
-      </Card>
-
-      {/* Sector + Holdings. items-start so the (collapsible) holdings card sits
-          at its natural height instead of stretching to match the sector card. */}
-      <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
-        <Card className="p-6">
-          <SectionTitle>Sector allocation</SectionTitle>
-          <SectorBars sectors={data.sector_weights} />
-          {coverageNotes.map((note, i) => (
-            <p key={i} className="mt-4 border-t border-brand-border/50 pt-3 text-xs leading-relaxed text-brand-muted">
-              * {note.message}
-            </p>
-          ))}
+      {/* Performance — hidden entirely when the document has no returns. */}
+      {hasPerformance && (
+        <Card className="px-4 py-5 sm:p-6">
+          <SectionTitle>Total return</SectionTitle>
+          <PerformanceRow perf={data.performance} />
         </Card>
-        <Card className="p-6">
-          <SectionTitle>Top holdings</SectionTitle>
-          <HoldingsTable holdings={data.top_holdings} />
-        </Card>
-      </div>
+      )}
 
+      {/* Sector + Holdings. Only render sections with data; two cards go in a
+          grid (items-start so the collapsible holdings card sits at its natural
+          height), a single card spans full width. */}
+      {secondaryCount > 0 && (
+        <div className={secondaryCount > 1 ? 'grid gap-5 lg:grid-cols-2 lg:items-start' : undefined}>
+          {hasSectors && (
+            <Card className="p-6">
+              <SectionTitle>Sector allocation</SectionTitle>
+              <SectorBars sectors={data.sector_weights} />
+              {coverageNotes.map((note, i) => (
+                <p key={i} className="mt-4 border-t border-brand-border/50 pt-3 text-xs leading-relaxed text-brand-muted">
+                  * {note.message}
+                </p>
+              ))}
+            </Card>
+          )}
+          {hasHoldings && (
+            <Card className="p-6">
+              <SectionTitle>Top holdings</SectionTitle>
+              <HoldingsTable holdings={data.top_holdings} />
+            </Card>
+          )}
+        </div>
+      )}
     </div>
   )
 }
