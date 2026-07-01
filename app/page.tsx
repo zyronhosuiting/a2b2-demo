@@ -78,7 +78,7 @@ export default function Home() {
           ← Analyze another fund
         </button>
         <FactsheetSummary data={result.data} warnings={result.warnings} />
-        <VerifyBanner warnings={result.warnings} />
+        <VerifyBanner warnings={result.warnings} onAnalyzeAnother={reset} />
       </div>
     )
   }

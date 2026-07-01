@@ -39,8 +39,10 @@ enforced at the architecture layer*.
 
 ## Live demo / key states
 
-> Deploying to Vercel. Until the link is live, the key states are captured below
-> (`doc/screenshots/`). Each is shown at desktop **and** 390 px mobile.
+- **Live app:** <https://a2b2-demo.vercel.app/>
+- **Walkthrough:** ▶ [Watch the demo (Google Drive)](https://drive.google.com/file/d/12U1McknLnRcNuIJwXvO_7gxncJGf_TMJ/view)
+
+The key states are also captured below (`doc/screenshots/`), each at desktop **and** 390 px mobile.
 
 | State | Desktop | Mobile |
 |---|---|---|
@@ -197,6 +199,7 @@ Docs & assets (part of the submission, not source):
 - [`doc/PRD.md`](doc/PRD.md) — the product requirements this build implements.
 - [`doc/screenshots/`](doc/screenshots) — key-state captures (idle, preview, HIGH, degraded/MEDIUM) at desktop **and** 390 px mobile.
 - `doc/*.pdf` — sample factsheets used to test real extraction (SPY, QQQ, IYF).
+- **Demo walkthrough** — screen recording on [Google Drive](https://drive.google.com/file/d/12U1McknLnRcNuIJwXvO_7gxncJGf_TMJ/view) (also linked at the top).
 
 Source — **Next.js 14 (App Router) · TypeScript (strict) · Tailwind CSS · Zod · unpdf · Anthropic SDK · Jest**:
 

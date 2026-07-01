@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import Anthropic from '@anthropic-ai/sdk'
 import { extractText, getDocumentProxy } from 'unpdf'
 import { extractFactsheet } from '@/lib/claude'
 import { validateFactsheet } from '@/lib/schema'
@@ -71,10 +72,27 @@ export async function POST(req: NextRequest) {
     })
     return NextResponse.json(result)
   } catch (err) {
-    // The SDK raises a timeout error once { timeout } is exceeded across retries.
+    // Timeout (client abort or the SDK exceeding { timeout } across retries).
     if (err instanceof Error && /timeout/i.test(err.name)) {
       log('error', 'request_timeout', { rid, ms: ms(), status: 504 })
       return NextResponse.json({ error: 'Request timed out. Please try again.' }, { status: 504 })
+    }
+    // Any upstream Anthropic failure — insufficient credit / billing (400),
+    // auth (401/403), rate limit (429), overloaded / 5xx, or a connection
+    // failure to Anthropic. The user gets one clean "service unavailable"; the
+    // real cause (e.g. "credit balance is too low") is logged for the operator.
+    if (err instanceof Anthropic.APIError) {
+      log('error', 'upstream_unavailable', {
+        rid,
+        ms: ms(),
+        status: err.status,
+        name: err.name,
+        message: err.message,
+      })
+      return NextResponse.json(
+        { error: 'The analysis service is temporarily unavailable. Please try again in a moment.' },
+        { status: 503 },
+      )
     }
     log('error', 'unhandled_error', {
       rid,

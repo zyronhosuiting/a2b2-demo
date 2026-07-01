@@ -15,7 +15,14 @@ import type { ValidationWarning } from '@/lib/schema'
  * `verify`-category warnings (likely extraction gaps) are surfaced here as
  * specific things to double-check before acting — co-located with the gate.
  */
-export function VerifyBanner({ warnings = [] }: { warnings?: ValidationWarning[] }) {
+export function VerifyBanner({
+  warnings = [],
+  onAnalyzeAnother,
+}: {
+  warnings?: ValidationWarning[]
+  /** Called from the inline CTA shown after a fund is added. */
+  onAnalyzeAnother?: () => void
+}) {
   const [verified, setVerified] = useState(false)
   const [added, setAdded] = useState(false)
   const checkboxId = useId()
@@ -61,22 +68,36 @@ export function VerifyBanner({ warnings = [] }: { warnings?: ValidationWarning[]
         </span>
       </label>
 
-      <button
-        type="button"
-        disabled={!verified || added}
-        aria-disabled={!verified || added}
-        onClick={() => setAdded(true)}
-        className={[
-          'mt-4 w-full rounded-lg py-2.5 text-sm font-semibold transition-colors sm:w-auto sm:px-6',
-          added
-            ? 'bg-emerald-500/15 text-emerald-300'
-            : verified
-              ? 'bg-brand-accent text-brand-bg hover:bg-brand-accent/90'
-              : 'cursor-not-allowed bg-brand-border/60 text-brand-muted',
-        ].join(' ')}
-      >
-        {added ? '✓ Added to watchlist' : 'Add to watchlist'}
-      </button>
+      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+        <button
+          type="button"
+          disabled={!verified || added}
+          aria-disabled={!verified || added}
+          onClick={() => setAdded(true)}
+          className={[
+            'w-full rounded-lg py-2.5 text-sm font-semibold transition-colors sm:w-auto sm:px-6',
+            added
+              ? 'bg-emerald-500/15 text-emerald-300'
+              : verified
+                ? 'bg-brand-accent text-brand-bg hover:bg-brand-accent/90'
+                : 'cursor-not-allowed bg-brand-border/60 text-brand-muted',
+          ].join(' ')}
+        >
+          {added ? '✓ Added to watchlist' : 'Add to watchlist'}
+        </button>
+
+        {/* After adding, offer the next step in place — the user stays in control
+            (no auto-redirect), but doesn't have to scroll back up to continue. */}
+        {added && onAnalyzeAnother && (
+          <button
+            type="button"
+            onClick={onAnalyzeAnother}
+            className="text-sm font-medium text-brand-accent underline-offset-2 hover:underline"
+          >
+            Analyze another fund →
+          </button>
+        )}
+      </div>
     </div>
   )
 }
